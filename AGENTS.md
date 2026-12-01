@@ -27,7 +27,11 @@ the instrument for developing it.
   those copies ([docs/PLUGIN.md](docs/PLUGIN.md)).
 - One backend: the Codex CLI, under the user's own login, read-only. There
   is no direct API path, no second provider, no background service, no
-  background job, no quota reading and no division of work.
+  background job and no division of work. ModelQuad reads no quota of its
+  own: the review gates honour a quota snapshot the user's own tooling
+  writes (`codex_quota.py`) and step aside while it shows the 5-hour or
+  weekly window at or above the user's limit; an unreadable one changes
+  nothing. Codex's logs are never read for it (invariant 6).
 - Four MCP tools (`mcp/server.py`): `review_package` (what a review
   would send; starts nothing), `delegate` (the review; the only tool
   that starts Codex), `review_verdict` (what became of a finding)

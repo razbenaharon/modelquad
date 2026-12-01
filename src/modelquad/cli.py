@@ -935,6 +935,8 @@ def review_report_lines(data: dict, *, all_projects: bool = False) -> list[str]:
         f"  Consultation gate: stopped {gate.get('consult_blocked', 0)}, consulted "
         f"{gate.get('consult_done', 0)}, consultation failed {gate.get('consult_failed', 0)}, "
         f"reminders {gate.get('consult_reminded', 0)}",
+        f"  Skipped for Codex quota: reviews {gate.get('quota_skipped_review', 0)}, "
+        f"consultations {gate.get('quota_skipped_consult', 0)}",
     ]
     if f["by_user"]:
         lines.append(f"  Your own verdicts: {f['by_user']}")

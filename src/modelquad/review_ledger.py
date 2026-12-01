@@ -59,7 +59,7 @@ ACTIONS = ("to_fix", "fixed", "no_change", "deferred")
 SEVERITIES = ("high", "medium", "low")
 GATE_EVENTS = ("blocked", "review_done", "review_failed", "not_done_reported",
                "consult_reminded", "consult_blocked", "consult_done", "consult_failed",
-               "skipped_small")
+               "skipped_small", "quota_skipped_review", "quota_skipped_consult")
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
