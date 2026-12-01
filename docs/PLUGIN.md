@@ -77,8 +77,11 @@ declarations and your global Codex `AGENTS.md`) is in
 
 ## What it deliberately does not contain
 
-- **No SessionStart hook, status line or quota display.** This build reads no
-  quota and keeps no answers to report at session start.
+- **No SessionStart hook, status line or quota display.** This build keeps no
+  answers to report at session start. The review gates read a Codex quota
+  snapshot only if your own tooling writes one, and step aside while it shows
+  the quota at or above your limit (`src/modelquad/codex_quota.py`); they
+  never read Codex's logs.
 - **No permission rules, agents, output styles or settings.** Every call that
   starts Codex keeps Claude Code's approval prompt, unless you turned the
   standing grant on for that folder (`modelquad settings auto on`) and added

@@ -29,6 +29,13 @@ session's own folder, and acts at three moments:
   the gate does not block again: it tells the user directly
   (``systemMessage``) that the change was not reviewed.
 
+The quota hold (``codex_quota.py``): while the user's own Codex quota
+snapshot shows the 5-hour or weekly window at or above its limit, neither
+gate stops anything and no reminder asks for Codex. Where a gate would have
+stopped, it tells the user once (``systemMessage``) that the review or
+consultation was skipped for quota, with the reset time, and records that
+in the review ledger. A quota that cannot be read keeps the gates as they are.
+
 Once the gate has told the user, that change set is closed. A further edit to
 one of its files is a follow-up to it and stops nothing again. An edit to a
 file outside it starts a new change set, which gets its own consultation gate
@@ -130,6 +137,9 @@ NOT_DONE = ("ModelQuad: Codex did not review this change ({count} file(s)). The 
 NOT_REVIEWED = "ModelQuad: Codex did not review this change ({count} file(s))."
 FAILED = ("ModelQuad: the Codex review of this change did not complete ({count} file(s)), "
           "so it was not reviewed by Codex.")
+#: The quota hold (``codex_quota.py``): a gate that would ask for Codex steps aside.
+REVIEW_SKIPPED = "ModelQuad: Codex review skipped for quota ({count} file(s) not reviewed): {why}."
+CONSULT_SKIPPED = "ModelQuad: Codex consultation skipped for quota: {why}."
 
 _EMPTY = {"files": [], "reminders": 0, "edits_since": 0, "sensitive": False,
           "consulted": False, "consult_gate": False,
@@ -368,7 +378,16 @@ def _context(event_name: str, text: str) -> str:
                       separators=(",", ":")) + "\n"
 
 
-def _stop(event, payload, cwd, session, standing) -> tuple[str | None, str | None]:
+def _held(quota, state):
+    """The quota hold, or None when below every limit or unknown (``codex_quota.py``)."""
+    if quota is not None:
+        return quota()
+    from modelquad import codex_quota
+
+    return codex_quota.hold(Path(state))
+
+
+def _stop(event, payload, cwd, session, standing, held) -> tuple[str | None, str | None]:
     """The review gate's answer at Stop, and the gate event to record once it was shown.
 
     The answer is a block, a message to the user, or None. A gate event is
@@ -394,6 +413,14 @@ def _stop(event, payload, cwd, session, standing) -> tuple[str | None, str | Non
             return None, None
         payload["gate"] = "reported"
         return json.dumps({"systemMessage": FAILED.format(count=count)}) + "\n", "review_failed"
+    if payload["gate"] == "none":
+        hold = held()
+        if hold is not None:
+            # The user's Codex quota is nearly spent: do not ask for a review the
+            # user's own limit rules out. Say so once, with the reset time.
+            payload["gate"] = "reported"
+            return (json.dumps({"systemMessage": REVIEW_SKIPPED.format(
+                count=count, why=hold.describe())}) + "\n", "quota_skipped_review")
     if payload["gate"] == "none" and event.get("stop_hook_active") is not True:
         payload["gate"] = "blocked"
         reason = GATE.format(count=count, sensitive=", including a sensitive one"
@@ -409,8 +436,11 @@ def _stop(event, payload, cwd, session, standing) -> tuple[str | None, str | Non
 
 
 def run_hook(host, stdin, stdout, *, environ=None, clock=time.monotonic, state=None,
-             mode=None, standing=None, now=time.time, facts=None):
+             mode=None, standing=None, now=time.time, facts=None, quota=None):
     """Fail silent: any failure prints nothing and exits 0.
+
+    ``quota``, when given, stands in for the quota hold (``codex_quota.hold``):
+    a callable returning a hold or None.
 
     ``facts``, when given, receives the event and tool names for the timing
     record (``hook_timing.py``), which keeps only a fixed kind of each.
@@ -457,7 +487,8 @@ def run_hook(host, stdin, stdout, *, environ=None, clock=time.monotonic, state=N
                 return 0
             payload = _load(record)
             before = dict(payload, files=list(payload["files"]))
-            output, event_name = _stop(event, payload, cwd, session, standing)
+            output, event_name = _stop(event, payload, cwd, session, standing,
+                                       lambda: _held(quota, state))
             _save(record, payload)
             if output is not None:
                 unused, shown_event = before, (event_name, len(before["files"]))
@@ -481,22 +512,32 @@ def run_hook(host, stdin, stdout, *, environ=None, clock=time.monotonic, state=N
                 if payload["consult_gate"]:
                     return 0  # This change was stopped once already.
                 unused = dict(payload, files=list(payload["files"]))
-                shown_event = ("consult_blocked", len(payload["files"]))
+                hold = _held(quota, state)
                 # Saved before the message, so a gate is never shown twice; put
                 # back below if the message is not written after all.
                 payload["consult_gate"] = True
                 _save(record, payload)
-                why = ("this edit changes a sensitive file" if match is not None
-                       else f"this edit makes the change {len(payload['files']) + 1} files")
-                output = json.dumps({"hookSpecificOutput": {
-                    "hookEventName": "PreToolUse", "permissionDecision": "deny",
-                    "permissionDecisionReason": CONSULT_GATE.format(why=why)}},
-                    separators=(",", ":")) + "\n"
+                if hold is not None:
+                    # The quota is nearly spent: the edit goes ahead, and the user
+                    # is told once that the consultation was skipped.
+                    shown_event = ("quota_skipped_consult", len(payload["files"]))
+                    output = json.dumps({"systemMessage": CONSULT_SKIPPED.format(
+                        why=hold.describe())}) + "\n"
+                else:
+                    shown_event = ("consult_blocked", len(payload["files"]))
+                    why = ("this edit changes a sensitive file" if match is not None
+                           else f"this edit makes the change {len(payload['files']) + 1} files")
+                    output = json.dumps({"hookSpecificOutput": {
+                        "hookEventName": "PreToolUse", "permissionDecision": "deny",
+                        "permissionDecisionReason": CONSULT_GATE.format(why=why)}},
+                        separators=(",", ":")) + "\n"
             else:
                 if match is None or payload["consult_reminded"]:
                     return 0
                 if (mode or _codex_allowed_mode)(cwd) != "decide":
                     return 0
+                if _held(quota, state) is not None:
+                    return 0  # No reminder to call Codex while the quota is nearly spent.
                 payload["consult_reminded"] = True
                 _save(record, payload)
                 _gate_event(cwd, session, "consult_reminded", None)
@@ -530,6 +571,8 @@ def run_hook(host, stdin, stdout, *, environ=None, clock=time.monotonic, state=N
                       and payload["reminders"] < MAX_REMINDERS)
             if not remind:
                 return 0
+            if _held(quota, state) is not None:
+                return 0  # No reminder to call Codex while the quota is nearly spent.
             if clock() < deadline:
                 chosen = (mode or _codex_allowed_mode)(cwd)
                 if chosen in ("decide", "offer"):

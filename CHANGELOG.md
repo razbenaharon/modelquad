@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- **The review gates step aside when Codex quota is nearly spent.** If your
+  own tooling writes a Codex quota snapshot (`codex-quota.json` in the state
+  folder, or the path under `codex_quota_file` in `preferences.json`) and it
+  shows the 5-hour window at or above `quota_hold_five_hour` (default 80) or
+  the weekly window at or above `quota_hold_weekly` (default 90), the
+  consultation gate and the review gate stop nothing and no reminder asks
+  for Codex. Where a gate would have stopped, it tells you once that the
+  review or consultation was skipped for quota, with the reset time, and the
+  review ledger records it (`quota_skipped_review`, `quota_skipped_consult`).
+  A snapshot that is missing, unreadable or past its reset time changes
+  nothing. ModelQuad does not read Codex's own logs.
+
 ## 0.5.4 (2026-11-24)
 
 - **Three focused second opinions.** `/modelquad:check-requirements`,

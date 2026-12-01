@@ -323,6 +323,15 @@ or inspects that file** (`tests/test_hook_transcript_boundary.py`).
   other) and how many milliseconds the work took. No path, session id, file
   name or text. It is there to explain Claude Code's notice "A hook didn't
   answer in time".
+  When a gate or reminder would ask for Codex, it also reads a Codex quota
+  snapshot that your own tooling writes, if there is one (`codex-quota.json`
+  in the state folder, or the path in `preferences.json` under
+  `codex_quota_file`; at most 64 KiB): only the used share and reset time of
+  the 5-hour and weekly windows. At or above your limit
+  (`quota_hold_five_hour`, default 80; `quota_hold_weekly`, default 90) the
+  gate does not stop anything and tells you the review was skipped for
+  quota; the ledger records that as a gate event. ModelQuad never writes
+  that file and never reads Codex's own logs to make it.
 
 ### Other reads
 
